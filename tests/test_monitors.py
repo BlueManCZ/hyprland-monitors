@@ -546,6 +546,28 @@ class TestLinesFromMonitors:
         lines = lines_from_monitors([mon])
         assert lines == ["DP-1, disable"]
 
+    def test_with_icc_profile(self):
+        mon = _make_monitor("DP-1", 1920, 1080, 0, 0, scale=1.0)
+        mon.icc = "/home/me/My Profiles/panel.icm"
+        lines = lines_from_monitors([mon])
+        assert lines[0] == "DP-1, 1920x1080@60.00Hz, 0x0, 1, icc, /home/me/My Profiles/panel.icm"
+
+    def test_icc_hash_is_escaped(self):
+        # Hyprlang reads an unescaped # as the start of a comment.
+        mon = _make_monitor("DP-1", 1920, 1080, 0, 0, scale=1.0)
+        mon.icc = "/profiles/panel #2.icc"
+        lines = lines_from_monitors([mon])
+        assert lines[0].endswith("icc, /profiles/panel ##2.icc")
+
+    def test_live_apply_leaves_icc_out(self):
+        # hl.monitor() can set a profile but not take it back: an omitted icc
+        # keeps the old one and an empty one is rejected. Sending it live would
+        # leave a discarded profile applied until the next config reload.
+        mon = _make_monitor("DP-1", 1920, 1080, 0, 0, scale=1.0)
+        mon.icc = "/profiles/panel.icc"
+        lines = lines_from_monitors([mon], for_live_apply=True)
+        assert "icc" not in lines[0]
+
 
 class TestParseExtras:
     def test_bit_depth(self):
@@ -612,6 +634,14 @@ class TestParseExtras:
             "max_luminance": "1000",
             "max_avg_luminance": "400",
         }
+
+    def test_icc_profile(self):
+        line = "DP-1, 1920x1080@60, 0x0, 1, icc, /home/me/My Profiles/Panel.icm"
+        assert parse_extras(line) == {"icc": "/home/me/My Profiles/Panel.icm"}
+
+    def test_icc_hash_is_unescaped(self):
+        line = "DP-1, 1920x1080@60, 0x0, 1, icc, /profiles/panel ##2.icc"
+        assert parse_extras(line) == {"icc": "/profiles/panel #2.icc"}
 
     def test_no_extras(self):
         line = "DP-1, 1920x1080@60, 0x0, 1"
@@ -682,6 +712,11 @@ class TestMergeSavedState:
         assert monitors[0].min_luminance == "0.01"
         assert monitors[0].max_luminance == "1000"
         assert monitors[0].max_avg_luminance == "400"
+
+    def test_merges_icc_profile(self):
+        monitors = [_make_monitor("DP-2", 3440, 1440, 0, 0)]
+        merge_saved_state(monitors, ["monitor = DP-2, 3440x1440@165, 0x0, 1, icc, /p/panel.icc"])
+        assert monitors[0].icc == "/p/panel.icc"
 
 
 class TestModeAndPositionKeywords:

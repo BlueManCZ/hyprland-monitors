@@ -5,6 +5,14 @@ All notable changes to hyprland-monitors will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-11-30
+
+### Added
+
+- **ICC colour profiles** — new `icc` field on `MonitorState` holding the path to a profile; parsed from saved config and emitted to `monitor =` lines as `icc, <path>`. A `#` in the path is escaped as `##`, like in a `desc:` identifier. A path containing a comma can't be carried on a monitor line. IPC doesn't report the profile, so the field is populated only by `merge_saved_state`. ([hyprmod#93](https://github.com/BlueManCZ/hyprmod/discussions/93))
+
+  `lines_from_monitors(..., for_live_apply=True)` leaves `icc` out. Hyprland's `hl.monitor()` keeps an omitted `icc` and rejects an empty one, so a profile sent live could not be removed again until the next config reload. The profile therefore takes effect when Hyprland reloads the saved config. Verified against Hyprland 0.57.0.
+
 ## [0.9.2] - 2026-11-16
 
 ### Fixed
@@ -103,6 +111,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Config parsing** — bidirectional conversion between MonitorState objects and Hyprland `monitor =` config lines, including extras (bitdepth, vrr, color_management)
 - **Hardware detection** — EDID parsing for HDR and 10-bit support, DRM kernel property queries for VRR capability
 
+[0.10.0]: https://github.com/BlueManCZ/hyprland-monitors/releases/tag/v0.10.0
 [0.9.2]: https://github.com/BlueManCZ/hyprland-monitors/releases/tag/v0.9.2
 [0.9.1]: https://github.com/BlueManCZ/hyprland-monitors/releases/tag/v0.9.1
 [0.9.0]: https://github.com/BlueManCZ/hyprland-monitors/releases/tag/v0.9.0
