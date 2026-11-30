@@ -47,6 +47,7 @@ _CONFIG_TO_FIELD: dict[str, str] = {
     "min_luminance": "min_luminance",
     "max_luminance": "max_luminance",
     "max_avg_luminance": "max_avg_luminance",
+    "icc": "icc",
 }
 
 # Hyprland's default bit depth when no override is active.
@@ -86,6 +87,12 @@ _LIVE_RESET_VALUES: dict[str, str] = {
     "bit_depth": str(_DEFAULT_BIT_DEPTH),
     "color_management": "srgb",
 }
+
+# Fields a live rule can't take back. ``hl.monitor()`` keeps an omitted ``icc``
+# and rejects an empty one, so a profile sent live would outlast a discard or a
+# revert until the next config reload. Verified against 0.57.0. It is written
+# to config files only and takes effect when Hyprland reloads them.
+_CONFIG_ONLY_FIELDS = frozenset({"icc"})
 
 # Hyprland's special resolution/position keywords, accepted in place of an
 # explicit "WxH@RHz" / "XxY" value.
@@ -165,6 +172,10 @@ class MonitorState:
     min_luminance: str | None = None
     max_luminance: str | None = None
     max_avg_luminance: str | None = None
+    # Path to an ICC profile. While set, Hyprland ignores the colour-management
+    # and luminance fields above. A path containing a comma can't be carried on
+    # a comma-separated monitor line.
+    icc: str | None = None
     mirror_of: str | None = None
     # Hyprland keyword overrides ("preferred"/"auto"); None = use width/height/x/y.
     mode: str | None = None
@@ -212,7 +223,8 @@ class MonitorState:
             # sdr_min_luminance / sdr_max_luminance: IPC reports the live value
             # (EDID-derived in HDR mode), which we can't distinguish from a user
             # override. min/max/max_avg_luminance aren't exposed by IPC at all.
-            # All five are populated only from saved config via merge_saved_state.
+            # All five are populated only from saved config via merge_saved_state,
+            # as is icc, which IPC doesn't report either.
             mirror_of=_mirror_target(m, monitors),
             mode=None,  # keyword overrides, restored from saved config by merge_saved_state
             position=None,
@@ -404,6 +416,8 @@ def lines_from_monitors(
       ``_HDR_FIELD_DEFAULTS``.
     - A cleared ``mirror_of`` emits ``mirror, `` so the live rule explicitly
       drops its previous mirror target.
+    - ``icc`` is left out, so the live profile stays the one from the last
+      config load. See ``_CONFIG_ONLY_FIELDS``.
 
     Saved config files leave it ``False`` to stay free of redundant defaults;
     a config reload clears all rules first, so omission resets there anyway.
@@ -423,7 +437,12 @@ def lines_from_monitors(
             parts.extend(["transform", str(mon.transform)])
         is_hdr = mon.color_management in _HDR_CM_VALUES
         for config_key, field in _CONFIG_TO_FIELD.items():
+            if for_live_apply and field in _CONFIG_ONLY_FIELDS:
+                continue
             val = getattr(mon, field)
+            if field == "icc" and val is not None:
+                # Same Hyprlang comment escape as the desc: identifier.
+                val = val.replace("#", "##")
             if val is None and for_live_apply:
                 if is_hdr and field in _HDR_FIELD_DEFAULTS:
                     val = _format_float_value(_HDR_FIELD_DEFAULTS[field])
@@ -460,7 +479,9 @@ def _parse_extras_from_parts(parts: list[str]) -> dict[str, str]:
                 extras["mirror_of"] = tail[i + 1]
         else:
             mapped = _CONFIG_TO_FIELD.get(key)
-            if mapped:
+            if mapped == "icc":
+                extras[mapped] = tail[i + 1].replace("##", "#")
+            elif mapped:
                 extras[mapped] = tail[i + 1]
         # Unmapped keys (e.g. "transform") are ignored — handled natively.
         i += 2
